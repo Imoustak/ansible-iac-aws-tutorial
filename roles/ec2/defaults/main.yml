@@ -1,0 +1,6 @@
+---
+# EC2 defaults
+instance_type: t2.micro
+instance_count: 2
+ami_id: ami-01c925d55545d0c17
+key_name: your-key-pair-name

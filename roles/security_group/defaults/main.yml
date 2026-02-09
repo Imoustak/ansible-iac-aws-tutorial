@@ -1,0 +1,4 @@
+---
+# Security Group defaults
+sg_name: ansible-sg
+sg_description: Security group created by Ansible

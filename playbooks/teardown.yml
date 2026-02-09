@@ -1,0 +1,220 @@
+---
+- name: Teardown AWS Infrastructure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  vars_prompt:
+    - name: confirm_teardown
+      prompt: "Are you sure you want to DELETE all AWS resources? (yes/no)"
+      private: false
+
+  pre_tasks:
+    - name: Verify teardown confirmation
+      ansible.builtin.assert:
+        that:
+          - confirm_teardown == "yes"
+        fail_msg: "Teardown cancelled. No resources were deleted."
+        success_msg: "Proceeding with resource deletion..."
+
+    - name: Display teardown information
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "AWS Infrastructure Teardown Playbook"
+          - "=========================================="
+          - "This playbook will DELETE:"
+          - "  - Application Load Balancer"
+          - "  - Target Group"
+          - "  - EC2 instances (private subnets)"
+          - "  - Security Groups (ALB & EC2)"
+          - "  - NAT Gateway"
+          - "  - Elastic IP"
+          - "  - Internet Gateway"
+          - "  - Subnets (public & private)"
+          - "  - Route Tables"
+          - "  - VPC"
+          - "=========================================="
+
+    - name: Load infrastructure state
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../.infrastructure_state.yml"
+      ignore_errors: true
+
+  tasks:
+    - name: Delete Application Load Balancer
+      community.aws.elb_application_lb:
+        name: "{{ alb_name }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: alb_name is defined
+
+    - name: Wait for ALB to be deleted
+      ansible.builtin.pause:
+        seconds: 30
+        prompt: "Waiting for ALB to be fully deleted..."
+
+    - name: Delete target group
+      community.aws.elb_target_group:
+        name: "{{ target_group_name }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: target_group_name is defined
+
+    - name: Terminate EC2 instances
+      amazon.aws.ec2_instance:
+        instance_ids:
+          - "{{ instance_1_id }}"
+          - "{{ instance_2_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+        wait: true
+      when: instance_1_id is defined and instance_2_id is defined
+
+    - name: Wait for instances to terminate
+      amazon.aws.ec2_instance_info:
+        instance_ids:
+          - "{{ instance_1_id }}"
+          - "{{ instance_2_id }}"
+        region: "{{ aws_region }}"
+      register: instance_info
+      until: instance_info.instances | selectattr('state.name', 'equalto', 'terminated') | list | length == 2
+      retries: 30
+      delay: 10
+      when: instance_1_id is defined and instance_2_id is defined
+
+    - name: Delete EC2 security group
+      amazon.aws.ec2_security_group:
+        group_id: "{{ ec2_sg_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: ec2_sg_id is defined
+      retries: 5
+      delay: 10
+
+    - name: Delete ALB security group
+      amazon.aws.ec2_security_group:
+        group_id: "{{ alb_sg_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: alb_sg_id is defined
+      retries: 5
+      delay: 10
+
+    - name: Delete NAT Gateway
+      amazon.aws.ec2_vpc_nat_gateway:
+        nat_gateway_id: "{{ nat_gateway_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+        wait: true
+      when: nat_gateway_id is defined and nat_gateway_id != ''
+      ignore_errors: true
+
+    - name: Get Elastic IP allocation ID
+      amazon.aws.ec2_eip_info:
+        region: "{{ aws_region }}"
+        filters:
+          "tag:ManagedBy": "ansible"
+      register: eip_info
+      when: enable_nat_gateway | default(true)
+
+    - name: Release Elastic IP
+      amazon.aws.ec2_eip:
+        region: "{{ aws_region }}"
+        public_ip: "{{ item.public_ip }}"
+        state: absent
+      loop: "{{ eip_info.addresses | default([]) }}"
+      when: eip_info.addresses is defined
+      ignore_errors: true
+
+    - name: Detach Internet Gateway from VPC
+      amazon.aws.ec2_vpc_igw:
+        vpc_id: "{{ vpc_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: vpc_id is defined
+
+    - name: Delete private subnets
+      amazon.aws.ec2_vpc_subnet:
+        subnet_id: "{{ item }}"
+        region: "{{ aws_region }}"
+        state: absent
+      loop:
+        - "{{ private_subnet_1_id }}"
+        - "{{ private_subnet_2_id }}"
+      when: private_subnet_1_id is defined and private_subnet_2_id is defined
+      ignore_errors: true
+
+    - name: Delete public subnets
+      amazon.aws.ec2_vpc_subnet:
+        subnet_id: "{{ item }}"
+        region: "{{ aws_region }}"
+        state: absent
+      loop:
+        - "{{ public_subnet_1_id }}"
+        - "{{ public_subnet_2_id }}"
+      when: public_subnet_1_id is defined and public_subnet_2_id is defined
+      ignore_errors: true
+
+    - name: Delete private route table
+      amazon.aws.ec2_vpc_route_table:
+        vpc_id: "{{ vpc_id }}"
+        region: "{{ aws_region }}"
+        tags:
+          Name: "{{ vpc_name }}-private-rt"
+        state: absent
+      when: vpc_id is defined
+      ignore_errors: true
+
+    - name: Delete public route table
+      amazon.aws.ec2_vpc_route_table:
+        vpc_id: "{{ vpc_id }}"
+        region: "{{ aws_region }}"
+        tags:
+          Name: "{{ vpc_name }}-public-rt"
+        state: absent
+      when: vpc_id is defined
+      ignore_errors: true
+
+    - name: Delete VPC
+      amazon.aws.ec2_vpc_net:
+        vpc_id: "{{ vpc_id }}"
+        region: "{{ aws_region }}"
+        state: absent
+      when: vpc_id is defined
+
+    - name: Remove infrastructure state file
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../.infrastructure_state.yml"
+        state: absent
+
+  post_tasks:
+    - name: Display teardown summary
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "Infrastructure Teardown Complete!"
+          - "=========================================="
+          - "All AWS resources have been deleted:"
+          - "  ✓ Application Load Balancer"
+          - "  ✓ Target Group"
+          - "  ✓ EC2 Instances"
+          - "  ✓ Security Groups (ALB & EC2)"
+          - "  ✓ NAT Gateway"
+          - "  ✓ Elastic IP"
+          - "  ✓ Internet Gateway"
+          - "  ✓ Subnets (Public & Private)"
+          - "  ✓ Route Tables"
+          - "  ✓ VPC"
+          - ""
+          - "Verify in AWS Console that all resources are removed:"
+          - "  - EC2 Dashboard: Check instances"
+          - "  - VPC Dashboard: Check VPCs, subnets, NAT gateways"
+          - "  - Load Balancers: Check ALBs and target groups"
+          - ""
+          - "Note: It may take a few minutes for all resources"
+          - "to completely disappear from the console."
+          - "=========================================="

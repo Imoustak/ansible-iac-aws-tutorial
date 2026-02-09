@@ -1,0 +1,204 @@
+---
+# ============================================================================
+# Ansible AWS Infrastructure Tutorial - Configuration Variables
+# ============================================================================
+# Copy this file to all.yml and customize for your environment
+# Command: cp group_vars/all.yml.example group_vars/all.yml
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# AWS Configuration
+# ----------------------------------------------------------------------------
+
+# AWS region where resources will be created
+# Common regions:
+#   us-east-1      - US East (N. Virginia)
+#   us-west-2      - US West (Oregon)
+#   eu-west-1      - Europe (Ireland)
+#   ap-southeast-1 - Asia Pacific (Singapore)
+aws_region: us-east-1
+
+# ----------------------------------------------------------------------------
+# VPC Configuration
+# ----------------------------------------------------------------------------
+
+# VPC name - will be visible in AWS Console
+vpc_name: ansible-tutorial-vpc
+
+# VPC CIDR block - defines the IP range for your VPC
+# 10.0.0.0/16 provides 65,536 IP addresses
+vpc_cidr: 10.0.0.0/16
+
+# ----------------------------------------------------------------------------
+# Subnet Configuration (AWS Best Practice Architecture)
+# ----------------------------------------------------------------------------
+
+# PUBLIC SUBNETS (for internet-facing resources like ALB)
+# These subnets have direct internet access via Internet Gateway
+
+# Public subnet 1 CIDR - For ALB in AZ1
+# 10.0.1.0/24 provides 256 IP addresses
+public_subnet_1_cidr: 10.0.1.0/24
+
+# Public subnet 2 CIDR - For ALB in AZ2
+# 10.0.2.0/24 provides 256 IP addresses
+public_subnet_2_cidr: 10.0.2.0/24
+
+# PRIVATE SUBNETS (for application servers with no direct internet access)
+# These subnets access internet via NAT Gateway for updates/downloads
+
+# Private subnet 1 CIDR - For EC2 instances in AZ1
+# 10.0.10.0/24 provides 256 IP addresses
+private_subnet_1_cidr: 10.0.10.0/24
+
+# Private subnet 2 CIDR - For EC2 instances in AZ2
+# 10.0.11.0/24 provides 256 IP addresses
+private_subnet_2_cidr: 10.0.11.0/24
+
+# ----------------------------------------------------------------------------
+# NAT Gateway Configuration
+# ----------------------------------------------------------------------------
+
+# NAT Gateway allows private subnet instances to access the internet
+# Required for: package updates, downloads, external API calls
+# Note: NAT Gateway has hourly charges (~$0.045/hour = ~$32/month)
+# Set to false to disable (instances won't have internet access)
+enable_nat_gateway: true
+
+# ----------------------------------------------------------------------------
+# EC2 Configuration
+# ----------------------------------------------------------------------------
+
+# Instance type - t2.micro is free tier eligible
+# Other options: t2.small, t3.micro, t3.small
+# See: https://aws.amazon.com/ec2/instance-types/
+instance_type: t2.micro
+
+# Amazon Machine Image (AMI) ID
+# This is region-specific! Update for your region.
+#
+# To find the latest Amazon Linux 2023 AMI for your region:
+# aws ec2 describe-images \
+#   --owners amazon \
+#   --filters "Name=name,Values=al2023-ami-*" \
+#   --query 'sort_by(Images, &CreationDate)[-1].ImageId' \
+#   --output text \
+#   --region YOUR_REGION
+#
+# Common AMI IDs (as of 2024):
+#   us-east-1: ami-0c02fb55e34e19778
+#   us-west-2: ami-0a38c1c38a15fed74
+#   eu-west-1: ami-0d71ea30463e0ff8d
+ami_id: ami-0c02fb55e34e19778
+
+# EC2 Key Pair name for SSH access
+# IMPORTANT: You must create this key pair in AWS before running the playbook!
+#
+# To create a new key pair:
+# aws ec2 create-key-pair \
+#   --key-name ansible-tutorial-key \
+#   --query 'KeyMaterial' \
+#   --output text > ~/.ssh/ansible-tutorial-key.pem
+# chmod 400 ~/.ssh/ansible-tutorial-key.pem
+#
+# Note: With private subnets, SSH access is via AWS Systems Manager (SSM)
+# so key pair is optional but recommended for emergency access
+#
+# Then update this value:
+key_name: your-key-pair-name  # CHANGE THIS!
+
+# Number of EC2 instances to create
+instance_count: 2
+
+# ----------------------------------------------------------------------------
+# Security Group Configuration
+# ----------------------------------------------------------------------------
+
+# ALB Security Group (internet-facing)
+# Allows HTTP/HTTPS from internet
+alb_sg_name: ansible-tutorial-alb-sg
+alb_sg_description: Security group for Application Load Balancer
+
+# EC2 Security Group (private subnets)
+# Allows HTTP only from ALB, SSH from VPC
+ec2_sg_name: ansible-tutorial-ec2-sg
+ec2_sg_description: Security group for EC2 web servers in private subnets
+
+# ----------------------------------------------------------------------------
+# Application Load Balancer Configuration
+# ----------------------------------------------------------------------------
+
+# Application Load Balancer name
+alb_name: ansible-tutorial-alb
+
+# Target group name
+target_group_name: ansible-tutorial-tg
+
+# Health check configuration
+health_check_path: /
+health_check_interval: 30        # seconds between health checks
+health_check_timeout: 5          # seconds to wait for response
+healthy_threshold: 2             # consecutive successful checks to be healthy
+unhealthy_threshold: 2           # consecutive failed checks to be unhealthy
+
+# ----------------------------------------------------------------------------
+# Application Configuration
+# ----------------------------------------------------------------------------
+
+# Application name - used for naming EC2 instances
+app_name: ansible-tutorial-app
+
+# ----------------------------------------------------------------------------
+# Tagging Configuration
+# ----------------------------------------------------------------------------
+
+# Project name - used in resource tags
+project_name: ansible-aws-tutorial
+
+# Environment - dev, staging, production
+environment: development
+
+# Managed by identifier
+managed_by: ansible
+
+# Common tags applied to all resources
+# These tags help with:
+#   - Cost tracking
+#   - Resource organization
+#   - Identifying resources to delete
+common_tags:
+  Project: "{{ project_name }}"
+  Environment: "{{ environment }}"
+  ManagedBy: "{{ managed_by }}"
+  # Add custom tags below:
+  # Owner: your-name
+  # Department: engineering
+  # CostCenter: your-cost-center
+
+# ----------------------------------------------------------------------------
+# Architecture Summary
+# ----------------------------------------------------------------------------
+#
+# This configuration creates:
+#
+# Internet
+#    ↓
+# Internet Gateway
+#    ↓
+# Public Subnets (10.0.1.0/24, 10.0.2.0/24)
+#    ↓
+# Application Load Balancer
+#    ↓
+# Private Subnets (10.0.10.0/24, 10.0.11.0/24)
+#    ↓
+# EC2 Instances (Nginx web servers)
+#    ↓ (outbound only)
+# NAT Gateway → Internet (for updates)
+#
+# Security:
+# - EC2 instances have no public IPs (private subnets)
+# - EC2 can only receive traffic from ALB
+# - ALB is internet-facing in public subnets
+# - Managed via AWS Systems Manager (no SSH required)
+#
+# ----------------------------------------------------------------------------

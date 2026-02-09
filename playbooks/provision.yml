@@ -1,0 +1,114 @@
+---
+- name: Provision AWS Infrastructure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  pre_tasks:
+    - name: Display playbook information
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "AWS Infrastructure Provisioning Playbook"
+          - "=========================================="
+          - "This playbook will create:"
+          - "  - VPC with 2 public subnets"
+          - "  - Internet Gateway"
+          - "  - Security Group"
+          - "  - 2 EC2 instances"
+          - "  - Application Load Balancer"
+          - "=========================================="
+
+    - name: Verify AWS credentials are configured
+      ansible.builtin.command: aws sts get-caller-identity
+      register: aws_identity
+      changed_when: false
+      failed_when: aws_identity.rc != 0
+
+    - name: Display AWS account information
+      ansible.builtin.debug:
+        msg: "Using AWS Account: {{ (aws_identity.stdout | from_json).Account }}"
+
+    - name: Verify required variables are set
+      ansible.builtin.assert:
+        that:
+          - key_name is defined
+          - key_name != "your-key-pair-name"
+        fail_msg: "Please set 'key_name' in group_vars/all.yml to your EC2 key pair name"
+        success_msg: "Configuration validated successfully"
+
+  roles:
+    - role: vpc
+      tags: vpc
+
+    - role: security_group
+      tags: security_group
+
+    - role: ec2
+      tags: ec2
+
+    - role: alb
+      tags: alb
+
+  post_tasks:
+    - name: Display provisioning summary
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "Infrastructure Provisioning Complete!"
+          - "=========================================="
+          - "VPC Configuration:"
+          - "  - VPC ID: {{ vpc_id }}"
+          - "  - CIDR: {{ vpc_cidr }}"
+          - "  - NAT Gateway: {{ nat_gateway_id | default('Not created') }}"
+          - ""
+          - "Public Subnets (for ALB):"
+          - "  - Subnet 1: {{ public_subnet_1_id }}"
+          - "  - Subnet 2: {{ public_subnet_2_id }}"
+          - ""
+          - "Private Subnets (for EC2):"
+          - "  - Subnet 1: {{ private_subnet_1_id }}"
+          - "  - Subnet 2: {{ private_subnet_2_id }}"
+          - ""
+          - "Security Groups:"
+          - "  - ALB SG: {{ alb_sg_id }}"
+          - "  - EC2 SG: {{ ec2_sg_id }}"
+          - ""
+          - "EC2 Instances (in private subnets):"
+          - "  - Instance 1: {{ instance_1_id }} ({{ instance_1_private_ip }})"
+          - "  - Instance 2: {{ instance_2_id }} ({{ instance_2_private_ip }})"
+          - ""
+          - "Load Balancer (in public subnets):"
+          - "  - DNS: {{ alb_dns_name }}"
+          - ""
+          - "=========================================="
+          - "Architecture:"
+          - "  Internet → ALB (public) → EC2 (private)"
+          - "=========================================="
+          - ""
+          - "Next Steps:"
+          - "1. Install SSM plugin: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+          - "2. Run: ansible-playbook playbooks/deploy.yml"
+          - "3. Access: http://{{ alb_dns_name }}"
+          - "=========================================="
+
+    - name: Save infrastructure state
+      ansible.builtin.copy:
+        content: |
+          vpc_id: {{ vpc_id }}
+          public_subnet_1_id: {{ public_subnet_1_id }}
+          public_subnet_2_id: {{ public_subnet_2_id }}
+          private_subnet_1_id: {{ private_subnet_1_id }}
+          private_subnet_2_id: {{ private_subnet_2_id }}
+          nat_gateway_id: {{ nat_gateway_id | default('') }}
+          alb_sg_id: {{ alb_sg_id }}
+          ec2_sg_id: {{ ec2_sg_id }}
+          instance_1_id: {{ instance_1_id }}
+          instance_2_id: {{ instance_2_id }}
+          target_group_arn: {{ target_group_arn }}
+          alb_dns_name: {{ alb_dns_name }}
+        dest: "{{ playbook_dir }}/../.infrastructure_state.yml"
+      delegate_to: localhost

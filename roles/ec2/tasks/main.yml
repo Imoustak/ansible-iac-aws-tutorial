@@ -1,0 +1,75 @@
+---
+- name: Launch EC2 instance in private subnet 1
+  amazon.aws.ec2_instance:
+    name: "{{ app_name }}-instance-1"
+    instance_type: "{{ instance_type }}"
+    image_id: "{{ ami_id }}"
+    key_name: "{{ key_name }}"
+    vpc_subnet_id: "{{ private_subnet_1_id }}"
+    security_group: "{{ ec2_sg_id }}"
+    network:
+      assign_public_ip: false
+    region: "{{ aws_region }}"
+    tags: "{{ common_tags | combine({'Name': app_name + '-instance-1', 'Role': 'webserver', 'Tier': 'private'}) }}"
+    state: running
+    wait: true
+  register: ec2_instance_1
+
+- name: Launch EC2 instance in private subnet 2
+  amazon.aws.ec2_instance:
+    name: "{{ app_name }}-instance-2"
+    instance_type: "{{ instance_type }}"
+    image_id: "{{ ami_id }}"
+    key_name: "{{ key_name }}"
+    vpc_subnet_id: "{{ private_subnet_2_id }}"
+    security_group: "{{ ec2_sg_id }}"
+    network:
+      assign_public_ip: false
+    region: "{{ aws_region }}"
+    tags: "{{ common_tags | combine({'Name': app_name + '-instance-2', 'Role': 'webserver', 'Tier': 'private'}) }}"
+    state: running
+    wait: true
+  register: ec2_instance_2
+
+- name: Set instance facts
+  ansible.builtin.set_fact:
+    instance_1_id: "{{ ec2_instance_1.instances[0].instance_id }}"
+    instance_2_id: "{{ ec2_instance_2.instances[0].instance_id }}"
+    instance_1_private_ip: "{{ ec2_instance_1.instances[0].private_ip_address }}"
+    instance_2_private_ip: "{{ ec2_instance_2.instances[0].private_ip_address }}"
+    instance_ids:
+      - "{{ ec2_instance_1.instances[0].instance_id }}"
+      - "{{ ec2_instance_2.instances[0].instance_id }}"
+
+- name: Wait for instances to pass status checks
+  amazon.aws.ec2_instance_info:
+    instance_ids:
+      - "{{ instance_1_id }}"
+      - "{{ instance_2_id }}"
+    region: "{{ aws_region }}"
+  register: instance_info
+  until: instance_info.instances | selectattr('state.name', 'equalto', 'running') | list | length == 2
+  retries: 30
+  delay: 10
+
+- name: Display EC2 instance information
+  ansible.builtin.debug:
+    msg:
+      - "=========================================="
+      - "EC2 Instances Configuration"
+      - "=========================================="
+      - "Instance 1:"
+      - "  - ID: {{ instance_1_id }}"
+      - "  - Private IP: {{ instance_1_private_ip }}"
+      - "  - Subnet: {{ private_subnet_1_id }} (private)"
+      - "  - AZ: {{ ec2_instance_1.instances[0].placement.availability_zone }}"
+      - ""
+      - "Instance 2:"
+      - "  - ID: {{ instance_2_id }}"
+      - "  - Private IP: {{ instance_2_private_ip }}"
+      - "  - Subnet: {{ private_subnet_2_id }} (private)"
+      - "  - AZ: {{ ec2_instance_2.instances[0].placement.availability_zone }}"
+      - ""
+      - "Note: Instances are in private subnets (no public IPs)"
+      - "Access via ALB or AWS Systems Manager Session Manager"
+      - "=========================================="

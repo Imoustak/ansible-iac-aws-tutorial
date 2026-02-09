@@ -1,0 +1,9 @@
+---
+# ALB defaults
+alb_name: ansible-alb
+target_group_name: ansible-tg
+health_check_path: /
+health_check_interval: 30
+health_check_timeout: 5
+healthy_threshold: 2
+unhealthy_threshold: 2

@@ -1,0 +1,89 @@
+---
+- name: Deploy Web Application
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  pre_tasks:
+    - name: Display deployment information
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "Web Application Deployment Playbook"
+          - "=========================================="
+          - "This playbook will:"
+          - "  - Install Nginx on EC2 instances"
+          - "  - Deploy custom web application"
+          - "  - Configure and start services"
+          - ""
+          - "Note: Instances are in private subnets"
+          - "Connection method: AWS Systems Manager (SSM)"
+          - "=========================================="
+
+    - name: Refresh dynamic inventory
+      ansible.builtin.meta: refresh_inventory
+
+- name: Configure web servers
+  hosts: role_webserver
+  gather_facts: true
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  vars:
+    ansible_connection: ssh
+    ansible_user: ec2-user
+    ansible_ssh_common_args: '-o ProxyCommand="aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --region {{ aws_region }}"'
+
+  roles:
+    - role: webapp
+
+  post_tasks:
+    - name: Test Nginx locally
+      ansible.builtin.uri:
+        url: http://localhost
+        return_content: true
+      register: local_test
+
+    - name: Display local test result
+      ansible.builtin.debug:
+        msg: "Nginx is responding correctly on {{ ansible_hostname }}"
+
+- name: Display deployment summary
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Load infrastructure state
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../.infrastructure_state.yml"
+      ignore_errors: true
+
+    - name: Final deployment summary
+      ansible.builtin.debug:
+        msg:
+          - "=========================================="
+          - "Deployment Complete!"
+          - "=========================================="
+          - "Your web application is now running!"
+          - ""
+          - "Architecture:"
+          - "  Internet → ALB (public) → EC2 instances (private)"
+          - ""
+          - "Access your application at:"
+          - "  http://{{ alb_dns_name }}"
+          - ""
+          - "Security:"
+          - "  ✓ EC2 instances in private subnets (no direct internet access)"
+          - "  ✓ ALB in public subnets (internet-facing)"
+          - "  ✓ Security groups restrict traffic (ALB → EC2)"
+          - "  ✓ NAT Gateway for outbound traffic from private subnets"
+          - ""
+          - "Management:"
+          - "  - Instances accessible via AWS Systems Manager"
+          - "  - No SSH keys required for SSM access"
+          - ""
+          - "Refresh the page multiple times to see load balancing in action!"
+          - "=========================================="
+      when: alb_dns_name is defined

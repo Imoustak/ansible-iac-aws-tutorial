@@ -1,0 +1,72 @@
+---
+- name: Create target group
+  community.aws.elb_target_group:
+    name: "{{ target_group_name }}"
+    protocol: http
+    port: 80
+    vpc_id: "{{ vpc_id }}"
+    region: "{{ aws_region }}"
+    health_check_protocol: http
+    health_check_path: "{{ health_check_path }}"
+    health_check_interval: "{{ health_check_interval }}"
+    health_check_timeout: "{{ health_check_timeout }}"
+    healthy_threshold_count: "{{ healthy_threshold }}"
+    unhealthy_threshold_count: "{{ unhealthy_threshold }}"
+    targets:
+      - Id: "{{ instance_1_id }}"
+        Port: 80
+      - Id: "{{ instance_2_id }}"
+        Port: 80
+    tags: "{{ common_tags | combine({'Name': target_group_name}) }}"
+    state: present
+  register: target_group
+
+- name: Set target group ARN as fact
+  ansible.builtin.set_fact:
+    target_group_arn: "{{ target_group.target_group_arn }}"
+
+- name: Create Application Load Balancer
+  community.aws.elb_application_lb:
+    name: "{{ alb_name }}"
+    region: "{{ aws_region }}"
+    security_groups:
+      - "{{ alb_sg_id }}"
+    subnets:
+      - "{{ public_subnet_1_id }}"
+      - "{{ public_subnet_2_id }}"
+    listeners:
+      - Protocol: HTTP
+        Port: 80
+        DefaultActions:
+          - Type: forward
+            TargetGroupArn: "{{ target_group_arn }}"
+    tags: "{{ common_tags | combine({'Name': alb_name}) }}"
+    state: present
+  register: alb
+
+- name: Set ALB DNS name as fact
+  ansible.builtin.set_fact:
+    alb_dns_name: "{{ alb.dns_name }}"
+
+- name: Display ALB information
+  ansible.builtin.debug:
+    msg:
+      - "=========================================="
+      - "Application Load Balancer Configuration"
+      - "=========================================="
+      - "ALB Name: {{ alb_name }}"
+      - "ALB DNS: {{ alb_dns_name }}"
+      - "ALB Scheme: internet-facing"
+      - "ALB Subnets: Public subnets ({{ public_subnet_1_id }}, {{ public_subnet_2_id }})"
+      - "ALB Security Group: {{ alb_sg_id }}"
+      - ""
+      - "Target Group:"
+      - "  - ARN: {{ target_group_arn }}"
+      - "  - Targets: EC2 instances in private subnets"
+      - "  - Health Check Path: {{ health_check_path }}"
+      - ""
+      - "Access your application at: http://{{ alb_dns_name }}"
+      - ""
+      - "Architecture:"
+      - "  Internet → ALB (public subnets) → EC2 (private subnets)"
+      - "=========================================="

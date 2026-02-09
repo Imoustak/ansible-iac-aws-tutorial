@@ -1,0 +1,58 @@
+---
+# AWS Configuration
+aws_region: us-east-1
+
+# VPC Configuration
+vpc_name: ansible-tutorial-vpc
+vpc_cidr: 10.0.0.0/16
+
+# Subnet Configuration
+# Public subnets for ALB (internet-facing)
+public_subnet_1_cidr: 10.0.1.0/24
+public_subnet_2_cidr: 10.0.2.0/24
+
+# Private subnets for EC2 instances (no direct internet access)
+private_subnet_1_cidr: 10.0.10.0/24
+private_subnet_2_cidr: 10.0.11.0/24
+
+# EC2 Configuration
+instance_type: t2.micro
+# Amazon Linux 2023 AMI - Update this for your region
+# To find the latest AMI: aws ec2 describe-images --owners amazon --filters "Name=name,Values=al2023-ami-*" --query 'sort_by(Images, &CreationDate)[-1].ImageId'
+ami_id: ami-04fdc0a2bb4908035  # Amazon Linux 2023 (us-east-1)
+key_name: ansible-tutorial-key # Change this to your EC2 key pair name
+instance_count: 2
+
+# Security Group Configuration
+alb_sg_name: ansible-tutorial-alb-sg
+alb_sg_description: Security group for Application Load Balancer
+ec2_sg_name: ansible-tutorial-ec2-sg
+ec2_sg_description: Security group for EC2 web servers in private subnets
+
+# ALB Configuration
+alb_name: ansible-tutorial-alb
+target_group_name: ansible-tutorial-tg
+health_check_path: /
+health_check_interval: 30
+health_check_timeout: 5
+healthy_threshold: 2
+unhealthy_threshold: 2
+
+# NAT Gateway Configuration
+# NAT Gateway allows private subnet instances to access the internet
+# Required for package updates, downloads, etc.
+enable_nat_gateway: true
+
+# Application Configuration
+app_name: ansible-tutorial-app
+
+# Tagging
+project_name: ansible-aws-tutorial
+deploy_environment: development
+managed_by: ansible
+
+# Common tags applied to all resources
+common_tags:
+  Project: "{{ project_name }}"
+  Environment: "{{ deploy_environment }}"
+  ManagedBy: "{{ managed_by }}"

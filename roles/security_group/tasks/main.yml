@@ -1,0 +1,80 @@
+---
+# Create security group for Application Load Balancer (internet-facing)
+- name: Create ALB security group
+  amazon.aws.ec2_security_group:
+    name: "{{ alb_sg_name }}"
+    description: "{{ alb_sg_description }}"
+    vpc_id: "{{ vpc_id }}"
+    region: "{{ aws_region }}"
+    tags: "{{ common_tags | combine({'Name': alb_sg_name, 'Purpose': 'alb'}) }}"
+    rules:
+      - proto: tcp
+        ports:
+          - 80
+        cidr_ip: 0.0.0.0/0
+        rule_desc: Allow HTTP from internet
+      - proto: tcp
+        ports:
+          - 443
+        cidr_ip: 0.0.0.0/0
+        rule_desc: Allow HTTPS from internet
+    rules_egress:
+      - proto: all
+        cidr_ip: 0.0.0.0/0
+        rule_desc: Allow all outbound traffic
+    state: present
+  register: alb_security_group
+
+- name: Set ALB security group ID as fact
+  ansible.builtin.set_fact:
+    alb_sg_id: "{{ alb_security_group.group_id }}"
+
+# Create security group for EC2 instances (in private subnets)
+- name: Create EC2 security group
+  amazon.aws.ec2_security_group:
+    name: "{{ ec2_sg_name }}"
+    description: "{{ ec2_sg_description }}"
+    vpc_id: "{{ vpc_id }}"
+    region: "{{ aws_region }}"
+    tags: "{{ common_tags | combine({'Name': ec2_sg_name, 'Purpose': 'ec2'}) }}"
+    rules:
+      - proto: tcp
+        ports:
+          - 80
+        group_id: "{{ alb_sg_id }}"
+        rule_desc: Allow HTTP from ALB only
+      - proto: tcp
+        ports:
+          - 22
+        cidr_ip: "{{ vpc_cidr }}"
+        rule_desc: Allow SSH from within VPC (for management)
+    rules_egress:
+      - proto: all
+        cidr_ip: 0.0.0.0/0
+        rule_desc: Allow all outbound traffic (for package updates via NAT Gateway)
+    state: present
+  register: ec2_security_group
+
+- name: Set EC2 security group ID as fact
+  ansible.builtin.set_fact:
+    ec2_sg_id: "{{ ec2_security_group.group_id }}"
+
+- name: Display security group information
+  ansible.builtin.debug:
+    msg:
+      - "=========================================="
+      - "Security Groups Configuration"
+      - "=========================================="
+      - "ALB Security Group:"
+      - "  - ID: {{ alb_sg_id }}"
+      - "  - Name: {{ alb_sg_name }}"
+      - "  - Inbound: HTTP/HTTPS from internet (0.0.0.0/0)"
+      - ""
+      - "EC2 Security Group:"
+      - "  - ID: {{ ec2_sg_id }}"
+      - "  - Name: {{ ec2_sg_name }}"
+      - "  - Inbound: HTTP from ALB only"
+      - "  - Inbound: SSH from VPC CIDR ({{ vpc_cidr }})"
+      - ""
+      - "Architecture: ALB (public) → EC2 (private)"
+      - "=========================================="

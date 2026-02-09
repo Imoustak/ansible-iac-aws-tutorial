@@ -1,0 +1,45 @@
+---
+- name: Update package cache
+  ansible.builtin.yum:
+    update_cache: true
+  become: true
+
+- name: Install Nginx
+  ansible.builtin.yum:
+    name: nginx
+    state: present
+  become: true
+
+- name: Deploy custom HTML page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: /usr/share/nginx/html/index.html
+    owner: nginx
+    mode: '0644'
+  become: true
+  notify: Restart Nginx
+
+- name: Copy Nginx configuration
+  ansible.builtin.copy:
+    src: nginx.conf
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Restart Nginx
+
+- name: Ensure Nginx is started and enabled
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+  become: true
+
+- name: Verify Nginx is running
+  ansible.builtin.service_facts:
+  register: services
+
+- name: Display Nginx status
+  ansible.builtin.debug:
+    msg: "Nginx is {{ services.ansible_facts.services['nginx.service'].state }}"

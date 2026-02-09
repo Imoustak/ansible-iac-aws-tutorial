@@ -1,0 +1,189 @@
+ANSIBLE AWS IAC TUTORIAL - PROJECT STRUCTURE
+============================================
+
+ansible-aws-iac/
+│
+├── Configuration Files
+│   ├── ansible.cfg                          # Ansible configuration settings
+│   ├── requirements.txt                     # Python package dependencies
+│   ├── .gitignore                           # Git ignore patterns
+│   └── Makefile                             # Common command shortcuts
+│
+├── Documentation
+│   ├── README.md                            # Main tutorial (17KB)
+│   ├── QUICKSTART.md                        # 5-minute quick start
+│   ├── CONTRIBUTING.md                      # Contribution guidelines
+│   ├── TESTING.md                           # Testing procedures
+│   ├── PROJECT_SUMMARY.md                   # High-level overview
+│   ├── CHANGELOG.md                         # Version history
+│   ├── STRUCTURE.txt                        # This file
+│   └── LICENSE                              # MIT License
+│
+├── group_vars/
+│   ├── all.yml                              # Main configuration variables
+│   └── all.yml.example                      # Example configuration template
+│
+├── inventory/
+│   └── aws_ec2.yml                          # Dynamic EC2 inventory plugin
+│
+├── playbooks/
+│   ├── provision.yml                        # Infrastructure provisioning
+│   ├── deploy.yml                           # Application deployment
+│   └── teardown.yml                         # Resource cleanup
+│
+├── roles/
+│   ├── vpc/
+│   │   ├── defaults/
+│   │   │   └── main.yml                     # VPC default variables
+│   │   ├── tasks/
+│   │   │   └── main.yml                     # VPC creation tasks
+│   │   ├── files/                           # (empty - for future use)
+│   │   ├── handlers/                        # (empty - for future use)
+│   │   └── templates/                       # (empty - for future use)
+│   │
+│   ├── security_group/
+│   │   ├── defaults/
+│   │   │   └── main.yml                     # Security group defaults
+│   │   ├── tasks/
+│   │   │   └── main.yml                     # Security group tasks
+│   │   ├── files/                           # (empty - for future use)
+│   │   ├── handlers/                        # (empty - for future use)
+│   │   └── templates/                       # (empty - for future use)
+│   │
+│   ├── ec2/
+│   │   ├── defaults/
+│   │   │   └── main.yml                     # EC2 default variables
+│   │   ├── tasks/
+│   │   │   └── main.yml                     # EC2 instance tasks
+│   │   ├── files/                           # (empty - for future use)
+│   │   ├── handlers/                        # (empty - for future use)
+│   │   └── templates/                       # (empty - for future use)
+│   │
+│   ├── alb/
+│   │   ├── defaults/
+│   │   │   └── main.yml                     # ALB default variables
+│   │   ├── tasks/
+│   │   │   └── main.yml                     # ALB configuration tasks
+│   │   ├── files/                           # (empty - for future use)
+│   │   ├── handlers/                        # (empty - for future use)
+│   │   └── templates/                       # (empty - for future use)
+│   │
+│   └── webapp/
+│       ├── defaults/                        # (empty - uses group_vars)
+│       ├── tasks/
+│       │   └── main.yml                     # Nginx installation tasks
+│       ├── handlers/
+│       │   └── main.yml                     # Nginx service handlers
+│       ├── templates/
+│       │   └── index.html.j2                # Dynamic HTML template
+│       └── files/
+│           └── nginx.conf                   # Nginx configuration file
+│
+└── scripts/
+    ├── validate.sh                          # Infrastructure validation
+    ├── check_cleanup.sh                     # Cleanup verification
+    └── get_ami.sh                           # AMI lookup helper
+
+STATISTICS
+==========
+Total Files:        32 files
+Total Directories:  36 directories
+Documentation:      ~60KB of docs
+Code:              ~15KB of YAML
+Scripts:           ~8KB of bash
+
+RESOURCE MAPPING
+===============
+VPC Role          → Creates VPC, Public/Private Subnets, IGW, NAT Gateway, Route Tables
+Security Group    → Creates ALB SG (internet-facing) and EC2 SG (ALB-only access)
+EC2 Role          → Launches 2 EC2 instances in private subnets across AZs
+ALB Role          → Creates internet-facing Load Balancer and Target Group in public subnets
+Webapp Role       → Installs Nginx and deploys application via SSH over SSM
+
+ARCHITECTURE
+============
+Internet → ALB (public subnets) → EC2 instances (private subnets)
+                                   ↓
+                              NAT Gateway → Internet (outbound only)
+
+PLAYBOOK WORKFLOW
+================
+provision.yml:
+  1. Load variables (vars_files: group_vars/all.yml)
+  2. Verify AWS credentials
+  3. Validate configuration (key_name set)
+  4. Create VPC with public/private subnets (vpc role)
+  5. Create ALB + EC2 security groups (security_group role)
+  6. Launch EC2 instances in private subnets (ec2 role)
+  7. Create ALB + Target Group in public subnets (alb role)
+  8. Save infrastructure state to .infrastructure_state.yml
+
+deploy.yml:
+  1. Refresh dynamic inventory (aws_ec2 plugin)
+  2. Connect to private instances via SSH over SSM tunnel
+  3. Deploy webapp - install Nginx, deploy HTML, configure (webapp role)
+  4. Verify Nginx is responding
+  5. Display ALB access URL
+
+teardown.yml:
+  1. Confirm destruction (vars_prompt or -e confirm_teardown=yes)
+  2. Load infrastructure state
+  3. Delete ALB and Target Group
+  4. Terminate EC2 instances
+  5. Delete Security Groups (ALB + EC2)
+  6. Delete NAT Gateway and release Elastic IPs
+  7. Detach and delete Internet Gateway
+  8. Delete Subnets (public + private) and Route Tables
+  9. Delete VPC
+  10. Remove state file
+
+KEY FILES TO CUSTOMIZE
+=====================
+✎ group_vars/all.yml        - Set your configuration
+✎ ansible.cfg               - Update SSH key path (optional)
+✎ playbooks/*.yml           - Modify workflows (advanced)
+✎ roles/*/tasks/main.yml    - Customize tasks (advanced)
+
+REQUIRED USER ACTIONS
+====================
+1. Create EC2 key pair in AWS
+2. Update group_vars/all.yml:
+   - Set key_name to your EC2 key pair name
+   - Verify ami_id for your region
+3. Configure AWS credentials (aws configure)
+4. Install session-manager-plugin (brew install --cask session-manager-plugin)
+5. Run: make install
+
+MAKE COMMANDS
+============
+make help           - Show all available commands
+make install        - Install dependencies
+make check          - Verify AWS configuration
+make provision      - Create infrastructure
+make deploy         - Deploy application
+make all            - Full deployment (install + provision + deploy)
+make teardown       - Destroy all resources
+make validate       - Validate playbook syntax
+make status         - Show infrastructure state
+make list-instances - List EC2 instances
+make list-vpcs      - List VPCs
+make list-albs      - List Load Balancers
+make clean          - Remove local cache
+make cost-estimate  - Show cost estimates
+
+SCRIPT USAGE
+===========
+./scripts/validate.sh           - Run validation tests
+./scripts/check_cleanup.sh      - Verify cleanup complete
+./scripts/get_ami.sh [region]   - Find AMI for region
+
+TESTING WORKFLOW
+===============
+1. make validate              - Check syntax
+2. make provision             - Create resources
+3. ./scripts/validate.sh      - Validate creation
+4. make deploy                - Deploy app
+5. Test in browser            - Verify functionality
+6. make teardown              - Clean up
+7. ./scripts/check_cleanup.sh - Verify cleanup
+
